@@ -1,0 +1,10 @@
+id: demo-chat
+name: 离线文本示例
+version: '1'
+description: 不联网的确定性算术示例，用来验证调度、缓存、exact match 和结果对比；不代表真实模型能力。
+kind: llm
+adapter: chat
+data_path: tasks.jsonl
+grader:
+  type: exact_match
+  metric: accuracy

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    # The workbench relies on fcntl, os.killpg, process groups and `ps` output
+    # parsing, so it is POSIX-only by design. Run both supported platforms:
+    # the `ps` field layout differs between them and is parsed positionally.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --locked --python ${{ matrix.python }}
+
+      - name: Run tests
+        # Tests use temporary workspaces, offline fixtures and a local mock
+        # gateway; nothing here calls a paid API.
+        run: uv run pytest -q
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Ruff
+        # Advisory for now: the remaining findings are stylistic and the
+        # codebase predates the config. Drop `|| true` once they are cleared.
+        run: uv run --with ruff ruff check . || true

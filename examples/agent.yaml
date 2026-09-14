@@ -1,0 +1,22 @@
+id: demo-agent
+name: 离线文件交付示例
+version: '1'
+description: 演示 command adapter 协议：读取任务、写入文件、独立运行评分器，不调用真实模型。
+kind: agent
+adapter: command
+data_path: tasks.jsonl
+command:
+  code_dir: agent
+  argv: ['{python}', '{code}/run.py', '--task', '{task}', '--model', '{model}', '--output', '{output}']
+  runtime: host
+  trusted: true
+  timeout: 30
+grader:
+  type: command
+  metric: file_accuracy
+  command:
+    code_dir: grader
+    argv: ['{python}', '{code}/grade.py', '--task', '{task}', '--output', '{output}']
+    runtime: host
+    trusted: true
+    timeout: 30

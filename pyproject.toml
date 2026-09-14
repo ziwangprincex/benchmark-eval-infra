@@ -1,0 +1,47 @@
+[project]
+name = "benchmark-eval-infra"
+version = "0.1.0"
+description = "A local-first, recoverable benchmark workbench"
+requires-python = ">=3.11"
+dependencies = ["streamlit>=1.63,<2", "pandas>=2.2,<4", "httpx>=0.28,<1", "pydantic>=2.10,<3", "pyyaml>=6,<7"]
+
+[project.scripts]
+benchmark-eval-infra = "benchmark_eval_infra.app.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["benchmark_eval_infra"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"examples" = "benchmark_eval_infra/examples"
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "pytest-asyncio>=0.25,<2", "websockets>=14,<17"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+# 160 fits the existing dense-but-deliberate style; it flags the genuine
+# outliers (the 200-300 char lines) without demanding a reformat of the
+# whole codebase.
+line-length = 160
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "RUF"]
+ignore = [
+    "E501",    # long lines: tracked by line-length above, not worth churning
+    "B008",    # pydantic Field(...) in defaults is the intended idiom here
+    "RUF001",  # CJK punctuation in user-facing strings is intentional
+    "RUF002",
+    "RUF003",
+    "RUF059",  # unpacking for readability, e.g. `before, after = ...`
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011", "SIM117"]

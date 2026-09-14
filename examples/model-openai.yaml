@@ -1,0 +1,12 @@
+id: my-openai-model
+provider: openai
+model: replace-with-model-id
+base_url: http://127.0.0.1:8000/v1
+# 本机/内网网关默认被拒绝，防止密钥被发往非预期主机；本地部署需显式开启
+allow_internal_gateway: true
+api_key_env: EVAL_OPENAI_KEY
+max_tokens: 4096
+concurrency: 4
+rpm: 60
+max_attempts: 3
+timeout: 120
