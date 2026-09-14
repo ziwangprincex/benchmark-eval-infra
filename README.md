@@ -313,10 +313,15 @@ uv run benchmark-eval-infra --help
 benchmark_eval_infra/
 ├── core/        # 数据、模型调用、调度、评分和存储
 └── app/         # Streamlit 界面、CLI 和 SSH 入口
+docs/            # 设计说明：不变量与信任边界
 scripts/         # 启动脚本
 examples/        # 可运行的接入示例
 tests/          # 自动化测试
 ~~~
+
+改动 `core/` 之前请先读 [docs/DESIGN.md](docs/DESIGN.md)：其中记录了创建时必须冻结的字段、
+三个指纹各自的用途、统计结论的成立条件，以及 Judge 可见范围和外来代码的信任边界。
+这些约束从代码里读不出来，违反它们会让历史实验的分数被重新贴标签。
 
 ## 开发验证
 
