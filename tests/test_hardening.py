@@ -49,8 +49,23 @@ def test_held_lock_still_recognises_a_legacy_worker(live_pid):
 def test_recorded_identity_still_decides_when_present(live_pid):
     identity = process_identity(live_pid)
     assert worker_alive({"pid": live_pid, "worker_identity": identity}) is True
-    mismatched = {**identity, "command_sha256": "0" * 64}
-    assert worker_alive({"pid": live_pid, "worker_identity": mismatched}, lock_held=True) is False
+    # A pid that now belongs to a different process is not our worker. `started`
+    # is the recycle discriminator: same pid, different birth time.
+    recycled = {**identity, "started": "Thu Jan  1 00:00:00 1970"}
+    assert worker_alive({"pid": live_pid, "worker_identity": recycled}, lock_held=True) is False
+
+
+def test_rewritten_argv_does_not_make_a_live_worker_look_dead(live_pid):
+    """A changed command line must not be read as "worker died".
+
+    Before: worker_alive() compared identities with `==`, so the argv-derived
+    command_sha256 could veto real liveness. `ps` does not render argv stably,
+    so a running worker looked dead, reconcile() flipped the job to "orphaned",
+    and recovery then treated the still-active process as debris.
+    """
+    identity = process_identity(live_pid)
+    rewritten = {**identity, "command_sha256": "0" * 64}
+    assert worker_alive({"pid": live_pid, "worker_identity": rewritten}) is True
 
 
 def test_launch_records_worker_identity_before_the_worker_does(demo, monkeypatch):
@@ -116,6 +131,34 @@ def test_execution_that_never_registered_a_pid_is_reclaimable():
     """No pid was ever recorded, so nothing is running and nothing to signal."""
     terminate_execution({"id": "x", "job_id": "j", "metadata": {
         "runtime": "host", "container": None, "pid": None, "identity": None}})
+
+
+def test_rewritten_argv_does_not_make_an_owned_child_unreclaimable():
+    """A changed command line must not read as "pid 已被复用".
+
+    Before: identity records were compared with `==`, so the argv-derived
+    command_sha256 took part in the decision. `ps` does not render argv
+    stably -- a process can rewrite its own, and macOS reports `(comm)` when
+    it cannot read the target's argument region -- so terminate_execution()
+    refused to clean up a live, owned child and pinned the job in "orphaned".
+    Seen on CI as a hard failure on macOS while Linux passed.
+    """
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                             start_new_session=True)
+    try:
+        identity = process_identity(child.pid)
+        assert identity is not None
+        # Same process, different rendered command line.
+        recorded = {**identity, "command_sha256": "0" * 64}
+        record = {"id": "x", "job_id": "j", "metadata": {
+            "runtime": "host", "container": None, "pid": child.pid, "identity": recorded}}
+        terminate_execution(record)
+        child.wait(timeout=5)
+        assert child.poll() is not None
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
 
 
 def test_reused_pid_owned_by_another_session_is_still_refused():

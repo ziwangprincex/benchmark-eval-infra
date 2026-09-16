@@ -43,6 +43,29 @@ def control_lock(store, job_id: str):
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
+# Fields that are invariant for the lifetime of a pid, so two `ps` reads of the
+# same live process always agree on them. `command_sha256` is deliberately NOT
+# among them: a process can rewrite its own argv, and `ps` falls back to a
+# parenthesised `(comm)` form when it cannot read the target's argument region,
+# so the rendered command is not a stable function of the process. It is still
+# recorded for auditing, but it must never decide whether a pid still refers to
+# the process we recorded -- gating on it turned a live, owned child into
+# "PID 已被复用" and left the job unrecoverable.
+#
+# Dropping it costs almost nothing: for a recycled pid to pass, a new process
+# would have to reuse the pid under our uid, as its own session leader, and
+# start within the same second as the original. `started` is the standard
+# recycle discriminator and is what actually carries this guarantee.
+IDENTITY_KEYS = ("pid", "uid", "pgid", "started")
+
+
+def same_process(a: dict | None, b: dict | None):
+    """Whether two identity records describe the same running process."""
+    if a is None or b is None:
+        return a is b
+    return all(a.get(key) == b.get(key) for key in IDENTITY_KEYS)
+
+
 def process_identity(pid: int | None):
     if not pid or pid <= 1:
         return None
@@ -72,13 +95,19 @@ def worker_alive(job: dict, lock_held: bool | None = None):
     or a failed `ps`. In that case fall back to the worker.lock, which is real
     liveness evidence (the kernel drops it when the holder dies); if the caller
     could not check it, fail closed and let recovery proceed.
+
+    The recorded identity is compared on its invariant fields only (see
+    same_process). Including the argv-derived command_sha256 here fails *open*
+    in the opposite direction: an unstable `ps` rendering makes a live worker
+    look dead, so reconcile() flips a running job to "orphaned" and recovery
+    starts treating its still-active process as debris to clean up.
     """
     current = process_identity(job.get("pid"))
     if current is None:
         return False
     recorded = job.get("worker_identity")
     if recorded is not None:
-        return recorded == current
+        return same_process(recorded, current)
     return bool(lock_held)
 
 
@@ -125,7 +154,7 @@ def terminate_execution(record: dict):
         # mismatch still refuses below.
         if current["uid"] == os.getuid() and current["pgid"] == current["pid"]:
             identity = current
-    if current is not None and (identity is None or current != identity):
+    if current is not None and (identity is None or not same_process(current, identity)):
         raise ValueError("遗留 PID 已被复用或身份未记录，拒绝终止；请人工核对")
     if identity and (identity["uid"] != os.getuid() or identity["pgid"] != identity["pid"]):
         raise ValueError("遗留进程的用户或进程组不匹配，拒绝终止")
@@ -134,7 +163,7 @@ def terminate_execution(record: dict):
     if current is not None:
         # Recheck immediately before signaling; never kill by a name pattern or
         # an unverified stale PID. Only our start_new_session process group.
-        if process_identity(identity["pid"]) != identity:
+        if not same_process(process_identity(identity["pid"]), identity):
             raise ValueError("终止前进程身份发生变化，请重试核验")
         try:
             os.killpg(identity["pgid"], signal.SIGTERM)
@@ -144,7 +173,7 @@ def terminate_execution(record: dict):
         while group_alive(identity["pgid"]) and time.monotonic() < deadline:
             time.sleep(.05)
         if group_alive(identity["pgid"]):
-            if process_identity(identity["pid"]) != identity:
+            if not same_process(process_identity(identity["pid"]), identity):
                 raise ValueError("父进程已退出但仍有未确认的子进程，请人工处理，未重置实验")
             os.killpg(identity["pgid"], signal.SIGKILL)
             deadline = time.monotonic() + 3
