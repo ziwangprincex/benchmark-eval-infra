@@ -17,7 +17,7 @@ uv sync --locked --python 3.12
 ./scripts/start.sh
 ~~~
 
-然后打开 **http://127.0.0.1:8765**。以后启动只需运行 `./scripts/start.sh`。
+然后打开**http://127.0.0.1:8765**。以后启动只需运行 `./scripts/start.sh`。
 
 ### 先跑一次不需要 API Key 的示例
 
